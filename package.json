@@ -1,0 +1,28 @@
+{
+  "name": "roblox-studio-mcp",
+  "version": "0.1.0",
+  "description": "MCP para crear juegos profesionales en Roblox Studio guiado por el Product Owner, sin tocar código",
+  "main": "dist/index.js",
+  "scripts": {
+    "build": "tsc",
+    "start": "node dist/index.js",
+    "instalar-plugin": "node scripts/instalar.mjs plugin",
+    "instalar-agentes": "node scripts/instalar.mjs agentes",
+    "instalar": "npm run build && node scripts/instalar.mjs todo"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "type": "module",
+  "dependencies": {
+    "@modelcontextprotocol/server": "^2.5.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "typescript": "^7.0.2"
+  },
+  "bin": {
+    "roblox-studio-mcp": "dist/index.js"
+  }
+}
