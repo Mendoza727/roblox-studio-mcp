@@ -12,6 +12,8 @@ Servidor roblox-studio-mcp (Node)  ──  guarda brief y plan en ~/.roblox-stud
         │  HTTP local 127.0.0.1:44755
         ▼
 Plugin "Roblox MCP" dentro de Roblox Studio  ──  ejecuta los cambios (con Ctrl+Z)
+                                                y, durante el Play, reenvía la salida
+                                                del servidor y del cliente (POST /play_log)
 ```
 
 ## Flujo con el PO
@@ -24,9 +26,17 @@ Plugin "Roblox MCP" dentro de Roblox Studio  ──  ejecuta los cambios (con Ct
    - `todo_de_una`: se construye todo seguido y se presenta el resultado.
    - `cadena_de_agentes`: cada fase la hace su agente especialista y **el PO aprueba antes de pasar a la siguiente**. El servidor no deja empezar una fase si la anterior no está aprobada.
 
+## Requisitos
+
+- Node.js 20 o superior
+- Roblox Studio (Windows o macOS)
+- Un cliente MCP: Claude Code, Claude Desktop u otro compatible
+
 ## Instalación
 
 ```bash
+git clone <url-de-este-repositorio> roblox-studio-mcp
+cd roblox-studio-mcp
 npm install
 npm run instalar        # compila, instala el plugin de Studio y los agentes de Claude Code
 claude mcp add roblox-studio -s user -- node C:/Users/<tu-usuario>/roblox-studio-mcp/dist/index.js
@@ -36,6 +46,16 @@ En Roblox Studio: abre un lugar → pestaña **Plugins** → **Conectar MCP** (s
 Para que los datos se guarden durante las pruebas: *Game Settings → Security → Enable Studio Access to API Services*.
 
 Después, en Claude Code escribe por ejemplo: *"Quiero crear un juego de Roblox"* (o usa el prompt `/mcp__roblox-studio__nuevo_juego`).
+
+## Ver los errores del Play
+
+Desde la v0.2.0 el plugin también se carga dentro de las sesiones de **Play** (servidor y cliente). Ahí no ejecuta comandos: reenvía al MCP todo lo que sale en Output, incluidos los errores del arranque. Así el asistente puede revisar los errores mientras el PO juega:
+
+- `leer_salida` (por defecto `origen: "todo"`) devuelve la salida del modo edición y la de la última sesión de Play, con cada línea marcada `[servidor]` o `[cliente]`.
+- `origen: "play"` muestra solo el Play y `origen: "edicion"` solo el modo edición. `solo_errores: true` filtra los errores y advertencias.
+- Cada vez que se pulsa Play empieza una sesión nueva y se descarta la anterior.
+
+Al actualizar desde la v0.1.0: `npm run instalar`, reinicia Roblox Studio y reconecta el MCP en tu cliente (en Claude Code: `/mcp`).
 
 ## Herramientas
 
@@ -60,7 +80,20 @@ Funcionan por **etiquetas** (`Moneda`, `Checkpoint`, `Mortal`, `PlataformaMovil`
 
 `roblox-game-designer`, `roblox-level-designer`, `roblox-gameplay-engineer`, `roblox-ui-designer`, `roblox-qa`. Se instalan en `~/.claude/agents` con `npm run instalar-agentes`.
 
+## Desarrollo
+
+```bash
+npm run build            # compila TypeScript a dist/
+npm run instalar-plugin  # copia plugin/RobloxStudioMCP.server.lua a la carpeta de plugins de Studio
+```
+
+Estructura: `src/index.ts` (herramientas MCP), `src/bridge.ts` (puente HTTP con el plugin), `src/project.ts` (brief, plan y bitácora), `src/templates/` (sistemas y ambientes), `plugin/` (plugin de Studio), `agents/` (agentes de Claude Code).
+
 ## Configuración
 
 - `ROBLOX_MCP_PORT`: puerto del puente (44755 por defecto; si lo cambias, cámbialo también en el plugin).
 - `ROBLOX_MCP_DATA`: carpeta de los proyectos (`~/.roblox-studio-mcp` por defecto).
+
+## Licencia
+
+ISC

@@ -3,7 +3,7 @@
 import { McpServer } from "@modelcontextprotocol/server";
 import { StdioServerTransport } from "@modelcontextprotocol/server/stdio";
 import * as z from "zod/v4";
-import { startBridge, sendToStudio, getStudioInfo, BRIDGE_PORT } from "./bridge.js";
+import { startBridge, sendToStudio, getStudioInfo, getPlayLogs, BRIDGE_PORT } from "./bridge.js";
 import {
   BriefSchema,
   CUESTIONARIO,
@@ -31,7 +31,7 @@ Reglas:
 6. Tras cada bloque de trabajo usa 'leer_salida' para detectar errores y marca las tareas con 'actualizar_tarea'.
 7. No recrees juegos existentes ni uses su nombre, personajes o arte: las referencias son solo inspiración de género.`;
 
-const server = new McpServer({ name: "roblox-studio", version: "0.1.0" }, { instructions: INSTRUCCIONES });
+const server = new McpServer({ name: "roblox-studio", version: "0.2.0" }, { instructions: INSTRUCCIONES });
 
 // ---------------------------------------------------------------------------
 // Utilidades
@@ -338,10 +338,37 @@ server.registerTool(
   "leer_salida",
   {
     title: "Leer salida de Studio",
-    description: "Lee la ventana Output de Studio para detectar errores y advertencias.",
-    inputSchema: z.object({ lineas: z.number().int().max(500).default(60), solo_errores: z.boolean().default(false) }),
+    description:
+      "Lee la ventana Output de Studio para detectar errores y advertencias. Incluye la salida del modo edición y la de la última sesión de Play (servidor y cliente), que el plugin reenvía mientras el PO juega. origen: 'todo' (por defecto), 'edicion' o 'play'.",
+    inputSchema: z.object({
+      lineas: z.number().int().max(500).default(60),
+      solo_errores: z.boolean().default(false),
+      origen: z.enum(["todo", "edicion", "play"]).default("todo"),
+    }),
   },
-  async (a) => studio("salida", a, "Salida de Studio:")
+  async (a) => {
+    const salida: Record<string, unknown> = {};
+    if (a.origen !== "play") {
+      try {
+        salida.edicion = await sendToStudio("salida", { lineas: a.lineas, solo_errores: a.solo_errores });
+      } catch (e) {
+        salida.edicion = (e as Error).message;
+      }
+    }
+    if (a.origen !== "edicion") {
+      const play = getPlayLogs();
+      if (!play) {
+        salida.play = "Aún no hay salida de Play: el PO no ha pulsado Play desde que arrancó el MCP (o el plugin de Studio es anterior a la v0.2.0).";
+      } else {
+        const filtradas = play.lineas
+          .filter((l) => !a.solo_errores || l.tipo === "Error" || l.tipo === "Warning")
+          .slice(-a.lineas)
+          .map((l) => `${l.hora} [${l.contexto}] [${l.tipo}] ${l.mensaje}`);
+        salida.play = { ...play.sesion, lineas: filtradas };
+      }
+    }
+    return json("Salida de Studio:", salida);
+  }
 );
 
 server.registerTool(

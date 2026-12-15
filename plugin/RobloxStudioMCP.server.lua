@@ -12,12 +12,63 @@ local Selection = game:GetService("Selection")
 local InsertService = game:GetService("InsertService")
 local RunService = game:GetService("RunService")
 
-if RunService:IsRunning() then
-	return -- no correr dentro de sesiones de Play
-end
-
-local VERSION = "0.1.0"
+local VERSION = "0.2.0"
 local PUERTO = 44755
+
+if RunService:IsRunning() then
+	-- Dentro de una sesión de Play (servidor o cliente) el plugin no ejecuta comandos:
+	-- solo reenvía la salida (Output) al MCP para que el asistente vea los errores del juego.
+	local contexto = if RunService:IsClient() then "cliente" else "servidor"
+	local URL = "http://127.0.0.1:" .. PUERTO .. "/play_log"
+	local cola = {}
+	local descartadas = 0
+	local function agregar(mensaje: string, tipo: Enum.MessageType)
+		if string.find(mensaje, "[Roblox MCP]", 1, true) then
+			return
+		end
+		if #cola >= 400 then
+			descartadas += 1
+			return
+		end
+		table.insert(cola, { tipo = (string.gsub(tipo.Name, "Message", "")), mensaje = string.sub(mensaje, 1, 2000) })
+	end
+	local function enviar(extra)
+		local lote = cola
+		cola = {}
+		local cuerpo = { contexto = contexto, lineas = lote, descartadas = descartadas }
+		descartadas = 0
+		for k, v in pairs(extra or {}) do
+			cuerpo[k] = v
+		end
+		local ok, json = pcall(HttpService.JSONEncode, HttpService, cuerpo)
+		if ok then
+			pcall(HttpService.RequestAsync, HttpService, {
+				Url = URL,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = json,
+			})
+		end
+	end
+	-- Lo que se imprimió antes de que cargara el plugin (errores de arranque) y lo que venga después
+	for _, h in ipairs(LogService:GetLogHistory()) do
+		agregar(h.message, h.messageType)
+	end
+	LogService.MessageOut:Connect(agregar)
+	task.spawn(function()
+		enviar({ inicio = true, lugar = game.Name })
+		while true do
+			task.wait(0.5)
+			if #cola > 0 or descartadas > 0 then
+				enviar()
+			end
+		end
+	end)
+	plugin.Unloading:Connect(function()
+		enviar({ fin = true })
+	end)
+	return
+end
 local BASE = "http://127.0.0.1:" .. PUERTO
 
 -------------------------------------------------------------------------------

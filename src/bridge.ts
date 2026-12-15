@@ -64,6 +64,75 @@ export function sendToStudio<T = unknown>(type: string, payload: unknown = {}): 
   });
 }
 
+// ---------------------------------------------------------------------------
+// Salida de las sesiones de Play (el plugin la reenvía desde el servidor y el cliente)
+// ---------------------------------------------------------------------------
+export interface LineaPlay {
+  hora: string;
+  contexto: string;
+  tipo: string;
+  mensaje: string;
+}
+
+interface SesionPlay {
+  inicio: number;
+  ultimo: number;
+  activa: boolean;
+  contextos: Set<string>;
+  descartadas: number;
+}
+
+const MAX_LINEAS_PLAY = 3000;
+let lineasPlay: LineaPlay[] = [];
+let sesionPlay: SesionPlay | null = null;
+
+function recibirPlayLog(body: {
+  contexto?: string;
+  inicio?: boolean;
+  fin?: boolean;
+  descartadas?: number;
+  lineas?: { tipo?: string; mensaje?: string }[];
+}) {
+  const ahora = Date.now();
+  const contexto = body.contexto === "cliente" ? "cliente" : "servidor";
+  // Una sesión nueva empieza cuando arranca un contexto y la anterior ya terminó o lleva rato parada
+  const caducada = !sesionPlay || !sesionPlay.activa || ahora - sesionPlay.ultimo > 15_000;
+  if (body.inicio && (caducada || sesionPlay?.contextos.has(contexto))) {
+    lineasPlay = [];
+    sesionPlay = { inicio: ahora, ultimo: ahora, activa: true, contextos: new Set(), descartadas: 0 };
+  }
+  if (!sesionPlay) {
+    sesionPlay = { inicio: ahora, ultimo: ahora, activa: true, contextos: new Set(), descartadas: 0 };
+  }
+  sesionPlay.contextos.add(contexto);
+  sesionPlay.ultimo = ahora;
+  sesionPlay.descartadas += Number(body.descartadas) || 0;
+  if (body.fin) {
+    sesionPlay.contextos.delete(contexto);
+    if (sesionPlay.contextos.size === 0) sesionPlay.activa = false;
+  }
+  const hora = new Date(ahora).toLocaleTimeString("es-ES", { hour12: false });
+  for (const l of body.lineas ?? []) {
+    if (typeof l?.mensaje !== "string") continue;
+    lineasPlay.push({ hora, contexto, tipo: String(l.tipo ?? "Output"), mensaje: l.mensaje });
+  }
+  if (lineasPlay.length > MAX_LINEAS_PLAY) lineasPlay = lineasPlay.slice(-MAX_LINEAS_PLAY);
+}
+
+/** Salida de la última sesión de Play (vacía si no se ha pulsado Play desde que arrancó el MCP). */
+export function getPlayLogs() {
+  if (!sesionPlay) return null;
+  return {
+    sesion: {
+      activa: sesionPlay.activa && Date.now() - sesionPlay.ultimo < 15_000,
+      inicio: new Date(sesionPlay.inicio).toLocaleTimeString("es-ES", { hour12: false }),
+      contextos: [...sesionPlay.contextos],
+      lineas_descartadas: sesionPlay.descartadas,
+    },
+    lineas: lineasPlay,
+  };
+}
+
 function readBody(req: http.IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
     let data = "";
@@ -115,6 +184,11 @@ export function startBridge(): Promise<void> {
           if (body.ok) p.resolve(body.result);
           else p.reject(new Error(body.error ?? "Error desconocido en Studio"));
         }
+        res.writeHead(200).end("ok");
+        return;
+      }
+      if (req.method === "POST" && url.pathname === "/play_log") {
+        recibirPlayLog(JSON.parse(await readBody(req)));
         res.writeHead(200).end("ok");
         return;
       }
